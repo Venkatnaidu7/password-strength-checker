@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Passcheck — Password Strength Analyzer</title>
+<meta name="description" content="Analyze password strength, estimate crack time, and check breaches privately — all in your browser." />
+<style>
+  :root {
+    --bg: #0b0d12;
+    --bg-2: #10141c;
+    --card: rgba(22, 27, 38, 0.72);
+    --border: #232a38;
+    --text: #e7ecf3;
+    --muted: #9aa4b2;
+    --primary: #7c9cff;
+    --primary-2: #9b7cff;
+    --good: #37d399;
+    --warn: #f6c453;
+    --bad: #ff6b6b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.55; }
+  body {
+    background:
+      radial-gradient(1200px 600px at 10% -10%, rgba(124,156,255,.18), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, rgba(155,124,255,.15), transparent 60%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+  header.nav { position: sticky; top: 0; z-index: 20;
+    backdrop-filter: blur(10px); background: rgba(11,13,18,.6);
+    border-bottom: 1px solid var(--border); }
+  .nav-inner { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; }
+  .brand { font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+  .brand-dot { width: 10px; height: 10px; border-radius: 3px;
+    background: linear-gradient(135deg, var(--primary), var(--primary-2)); }
+  .nav ul { display: flex; gap: 26px; list-style: none; padding: 0; margin: 0; }
+  .nav ul a { color: var(--muted); font-size: 14px; }
+  .nav ul a:hover { color: var(--text); text-decoration: none; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; font-size: 14px;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+    font-weight: 500; background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    color: #0b0d12; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.secondary { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn.ghost { background: transparent; color: var(--muted); padding: 6px 10px; }
+  .btn.ghost:hover { color: var(--text); background: rgba(255,255,255,.04); }
+
+  section { padding: 72px 0; }
+  h1 { font-size: clamp(36px, 5vw, 60px); line-height: 1.05; letter-spacing: -.02em; margin: 0 0 16px; }
+  h2 { font-size: 28px; letter-spacing: -.01em; margin: 0 0 8px; }
+  h3 { font-size: 16px; margin: 12px 0 6px; }
+  .muted { color: var(--muted); }
+  .grad { background: linear-gradient(120deg, #b9c8ff, #d5c1ff 60%, #7c9cff);
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-radius: 999px; border: 1px solid var(--border); background: rgba(255,255,255,.02);
+    font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .chip .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--primary);
+    box-shadow: 0 0 0 0 rgba(124,156,255,.6); animation: pulse 2s infinite; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(124,156,255,.5); }
+    70% { box-shadow: 0 0 0 10px rgba(124,156,255,0); }
+    100% { box-shadow: 0 0 0 0 rgba(124,156,255,0); }
+  }
+  .grid { display: grid; gap: 16px; }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .analyze-grid { grid-template-columns: 1.4fr 1fr; }
+  @media (max-width: 900px) {
+    .grid-3, .grid-2, .analyze-grid { grid-template-columns: 1fr; }
+  }
+  .card { background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; backdrop-filter: blur(6px); }
+  .card:hover { border-color: rgba(124,156,255,.35); }
+  .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 24px; }
+
+  input[type="text"], input[type="password"] {
+    width: 100%; background: #0e131c; color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 42px 12px 14px; font-family: var(--mono); font-size: 15px; outline: none;
+  }
+  input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(124,156,255,.18); }
+  label { font-size: 13px; color: var(--muted); }
+  .input-wrap { position: relative; }
+  .input-wrap .toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: transparent; border: none; color: var(--muted); padding: 6px 8px; cursor: pointer;
+    border-radius: 6px; font-size: 12px; }
+  .input-wrap .toggle:hover { color: var(--text); background: rgba(255,255,255,.05); }
+
+  .meter { height: 8px; background: #1a2030; border-radius: 999px; overflow: hidden;
+    border: 1px solid var(--border); }
+  .meter > span { display: block; height: 100%; width: 0%;
+    transition: width .25s ease, background .25s ease; background: var(--bad); }
+  .meter-label { display: flex; justify-content: space-between; margin-top: 8px;
+    font-size: 13px; color: var(--muted); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .stat { background: #0e131c; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .stat small { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: .12em; }
+  .stat div { font-weight: 600; margin-top: 4px; }
+
+  ul.criteria { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  ul.criteria li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+  ul.criteria li .dot { width: 16px; height: 16px; border-radius: 50%;
+    background: #263042; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; color: transparent; }
+  ul.criteria li.ok { color: var(--text); }
+  ul.criteria li.ok .dot { background: var(--good); color: #0b0d12; }
+  ul.criteria li.ok .dot::before { content: "✓"; color: #0b0d12; font-weight: 700; }
+
+  .row { display: flex; align-items: center; gap: 8px; padding: 8px;
+    background: #0e131c; border: 1px solid var(--border); border-radius: 10px; }
+  .row code { flex: 1; font-family: var(--mono); font-size: 14px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .switch input { appearance: none; width: 34px; height: 20px; background: #263042;
+    border-radius: 999px; position: relative; cursor: pointer; transition: background .2s; }
+  .switch input:checked { background: var(--primary); }
+  .switch input::after { content: ""; position: absolute; top: 2px; left: 2px;
+    width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .switch input:checked::after { transform: translateX(14px); }
+
+  .breach { display: flex; align-items: center; gap: 10px; padding: 12px;
+    border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; font-size: 14px; }
+  .breach.bad { border-color: rgba(255,107,107,.4); background: rgba(255,107,107,.06); }
+  .breach.good { border-color: rgba(55,211,153,.35); background: rgba(55,211,153,.06); }
+
+  details { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    background: rgba(255,255,255,.02); }
+  details + details { margin-top: 10px; }
+  summary { cursor: pointer; font-weight: 500; list-style: none; }
+  summary::after { content: "+"; float: right; color: var(--muted); transition: transform .2s; }
+  details[open] summary::after { transform: rotate(45deg); }
+
+  footer { border-top: 1px solid var(--border); padding: 24px 0; color: var(--muted); font-size: 14px; }
+  .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  .step-n { font-family: var(--mono); color: var(--primary); font-size: 13px; }
+
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #16202f; border: 1px solid var(--border); color: var(--text);
+    padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none;
+    transition: opacity .2s, transform .2s; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(-4px); }
+
+  /* ---------- 3D scene layer ---------- */
+  #scene3d {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    perspective: 1200px;
+  }
+  #scene3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* Floating CSS 3D shapes behind content */
+  .float3d {
+    position: absolute; transform-style: preserve-3d;
+    filter: blur(.3px);
+    opacity: .85;
+  }
+  .float3d .face {
+    position: absolute; inset: 0;
+    border: 1px solid rgba(124,156,255,.35);
+    background: linear-gradient(135deg, rgba(124,156,255,.10), rgba(155,124,255,.06));
+    box-shadow: 0 0 40px rgba(124,156,255,.15) inset, 0 0 30px rgba(155,124,255,.10);
+    border-radius: 6px;
+  }
+  .cube { width: 120px; height: 120px; animation: spin3d 22s linear infinite; }
+  .cube .face:nth-child(1) { transform: translateZ(60px); }
+  .cube .face:nth-child(2) { transform: rotateY(180deg) translateZ(60px); }
+  .cube .face:nth-child(3) { transform: rotateY(90deg) translateZ(60px); }
+  .cube .face:nth-child(4) { transform: rotateY(-90deg) translateZ(60px); }
+  .cube .face:nth-child(5) { transform: rotateX(90deg) translateZ(60px); }
+  .cube .face:nth-child(6) { transform: rotateX(-90deg) translateZ(60px); }
+
+  .ring3d {
+    width: 220px; height: 220px; border-radius: 50%;
+    border: 1px dashed rgba(155,124,255,.35);
+    animation: tilt3d 18s linear infinite;
+    box-shadow: 0 0 80px rgba(124,156,255,.10) inset;
+  }
+  .ring3d::before, .ring3d::after {
+    content: ""; position: absolute; inset: -1px; border-radius: 50%;
+    border: 1px solid rgba(124,156,255,.25);
+  }
+  .ring3d::before { transform: rotateX(70deg); }
+  .ring3d::after  { transform: rotateY(70deg); border-color: rgba(155,124,255,.25); }
+
+  @keyframes spin3d {
+    from { transform: rotateX(0deg) rotateY(0deg); }
+    to   { transform: rotateX(360deg) rotateY(360deg); }
+  }
+  @keyframes tilt3d {
+    from { transform: rotateX(60deg) rotateZ(0deg); }
+    to   { transform: rotateX(60deg) rotateZ(360deg); }
+  }
+  @keyframes floatY {
+    0%,100% { translate: 0 -10px; }
+    50%     { translate: 0 10px; }
+  }
+
+  /* Animated aurora blobs */
+  .blob {
+    position: absolute; border-radius: 50%; filter: blur(80px); opacity: .55;
+    animation: blobFloat 18s ease-in-out infinite alternate;
+  }
+  .blob.a { width: 520px; height: 520px; top: -120px; left: -80px;
+    background: radial-gradient(circle, #7c9cff 0%, transparent 65%); }
+  .blob.b { width: 560px; height: 560px; top: 20%; right: -140px;
+    background: radial-gradient(circle, #9b7cff 0%, transparent 65%);
+    animation-delay: -6s; }
+  .blob.c { width: 480px; height: 480px; bottom: -120px; left: 30%;
+    background: radial-gradient(circle, #37d399 0%, transparent 65%);
+    opacity: .35; animation-delay: -12s; }
+  @keyframes blobFloat {
+    0%   { transform: translate3d(0,0,0) scale(1); }
+    100% { transform: translate3d(40px,-30px,0) scale(1.1); }
+  }
+
+  /* Glass + tilt-3d cards */
+  .card, details {
+    background: linear-gradient(180deg, rgba(22,27,38,.78), rgba(16,20,28,.62));
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    box-shadow:
+      0 1px 0 rgba(255,255,255,.04) inset,
+      0 20px 60px -30px rgba(0,0,0,.6);
+    transform-style: preserve-3d;
+    transition: transform .35s cubic-bezier(.2,.7,.2,1), border-color .3s, box-shadow .35s;
+    will-change: transform;
+  }
+  .card.tilt:hover, details.tilt:hover {
+    box-shadow:
+      0 1px 0 rgba(255,255,255,.06) inset,
+      0 30px 80px -20px rgba(124,156,255,.25);
+  }
+
+  /* Hero gradient text shimmer */
+  .grad {
+    background: linear-gradient(120deg,#b9c8ff,#d5c1ff 40%,#7c9cff 70%,#b9c8ff);
+    background-size: 200% 100%;
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: shimmer 8s linear infinite;
+  }
+  @keyframes shimmer {
+    from { background-position: 0% 0; }
+    to   { background-position: 200% 0; }
+  }
+
+  /* Hero entrance */
+  .fade-in { animation: fadeUp .9s cubic-bezier(.2,.7,.2,1) both; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(18px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Brand dot mini 3D */
+  .brand-dot {
+    box-shadow: 0 0 12px rgba(124,156,255,.6), 0 0 24px rgba(155,124,255,.35);
+    animation: floatY 4s ease-in-out infinite;
+  }
+
+  header.nav, footer, main { position: relative; z-index: 2; }
+  main { transform-style: preserve-3d; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 3D animated background scene -->
+<div id="scene3d" aria-hidden="true">
+  <div class="blob a"></div>
+  <div class="blob b"></div>
+  <div class="blob c"></div>
+  <canvas id="starfield"></canvas>
+  <div class="float3d cube" style="top:14%; left:8%;">
+    <div class="face"></div><div class="face"></div><div class="face"></div>
+    <div class="face"></div><div class="face"></div><div class="face"></div>
+  </div>
+  <div class="float3d cube" style="top:62%; right:10%; width:80px; height:80px; animation-duration:30s;">
+    <div class="face"></div><div class="face"></div><div class="face"></div>
+    <div class="face"></div><div class="face"></div><div class="face"></div>
+  </div>
+  <div class="float3d ring3d" style="top:40%; right:14%;"></div>
+  <div class="float3d ring3d" style="bottom:8%; left:12%; width:160px; height:160px;"></div>
+</div>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top"><span class="brand-dot"></span>Passcheck</a>
+    <ul>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#faq">FAQ</a></li>
+    </ul>
+    <a class="btn" href="#analyzer">Try it</a>
+  </div>
+</header>
+
+<main id="top" class="wrap">
+
+  <section>
+    <span class="chip"><span class="pulse"></span> Zero-server analysis</span>
+    <h1 style="margin-top:16px;"><span class="grad">Know how strong</span><br>your password really is.</h1>
+    <p class="muted" style="max-width:640px; font-size:18px;">
+      Passcheck scores your password, estimates how long an attacker would need
+      to crack it, and can check it against known breaches — without ever
+      sending it to a server.
+    </p>
+    <div class="hero-actions">
+      <a class="btn" href="#analyzer">Analyze a password</a>
+      <a class="btn secondary" href="#how">How it works</a>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>What you get</h2>
+    <p class="muted">A focused set of checks — no signups, no dashboards, no tracking.</p>
+    <div class="grid grid-3" style="margin-top:24px;">
+      <div class="card"><h3>Strength score</h3><p class="muted">Entropy-based rating with plain-language feedback and crack-time estimates.</p></div>
+      <div class="card"><h3>Private breach check</h3><p class="muted">Uses HIBP k-anonymity — only a 5-character SHA-1 prefix ever leaves the browser.</p></div>
+      <div class="card"><h3>Generator</h3><p class="muted">Local password and passphrase generator using the browser's secure RNG.</p></div>
+      <div class="card"><h3>Runs on your device</h3><p class="muted">Everything happens client-side. Close the tab and nothing remains.</p></div>
+      <div class="card"><h3>Criteria checklist</h3><p class="muted">Length, character classes, common patterns and obvious substitutions.</p></div>
+      <div class="card"><h3>No accounts</h3><p class="muted">No signup, no cookies you didn't ask for, no third-party analytics.</p></div>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <div class="grid grid-3" style="margin-top:24px;">
+      <div class="card"><div class="step-n">01</div><h3>Type a password</h3><p class="muted">It stays in memory in this tab. Nothing is written to disk or sent anywhere.</p></div>
+      <div class="card"><div class="step-n">02</div><h3>See the score</h3><p class="muted">A strength meter, a crack-time estimate and a checklist of what could be improved.</p></div>
+      <div class="card"><div class="step-n">03</div><h3>Optional breach check</h3><p class="muted">Only a hash prefix is queried — the full password never leaves your browser.</p></div>
+    </div>
+  </section>
+
+  <section id="analyzer">
+    <h2>Try it</h2>
+    <p class="muted">Everything below runs locally in your browser.</p>
+    <div class="grid analyze-grid" style="margin-top:24px;">
+
+      <div class="card">
+        <h3 style="margin-top:0;">Analyze a password</h3>
+        <p class="muted" style="font-size:14px;">Nothing is sent over the network unless you enable breach checking.</p>
+
+        <div style="margin-top:16px;">
+          <label for="pwd">Password</label>
+          <div class="input-wrap" style="margin-top:6px;">
+            <input id="pwd" type="password" placeholder="Type or paste a password" autocomplete="off" spellcheck="false" />
+            <button class="toggle" id="toggleShow" type="button" aria-label="Show password">show</button>
+          </div>
+        </div>
+
+        <div style="margin-top:18px;">
+          <div class="meter"><span id="meterFill"></span></div>
+          <div class="meter-label"><span id="strengthLabel">—</span><span id="entropyLabel" class="muted"></span></div>
+        </div>
+
+        <div class="stats" id="stats" style="display:none;">
+          <div class="stat"><small>Offline attack</small><div id="offline">—</div></div>
+          <div class="stat"><small>Online (throttled)</small><div id="online">—</div></div>
+        </div>
+
+        <h3>Criteria</h3>
+        <ul class="criteria" id="criteria">
+          <li data-key="length"><span class="dot"></span>At least 12 characters</li>
+          <li data-key="upper"><span class="dot"></span>Uppercase letter</li>
+          <li data-key="lower"><span class="dot"></span>Lowercase letter</li>
+          <li data-key="number"><span class="dot"></span>Number</li>
+          <li data-key="symbol"><span class="dot"></span>Symbol</li>
+          <li data-key="nocommon"><span class="dot"></span>Not an obvious/common password</li>
+        </ul>
+
+        <div style="margin-top:18px; display:flex; justify-content:space-between; align-items:center; gap:12px;
+                    border:1px solid var(--border); padding:12px; border-radius:10px;">
+          <div>
+            <div style="font-weight:500;">Check known data breaches</div>
+            <div class="muted" style="font-size:12px;">Uses k-anonymity via HaveIBeenPwned. Only a hash prefix leaves your device.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="breachToggle"></label>
+        </div>
+        <div id="breachBox"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Stronger alternatives</h3>
+        <p class="muted" style="font-size:14px;">Generated locally with <code>crypto.getRandomValues</code>.</p>
+
+        <div style="margin-top:12px;">
+          <small class="muted" style="text-transform:uppercase; letter-spacing:.12em; font-size:11px;">Random password</small>
+          <div class="row" style="margin-top:6px;">
+            <code id="genPwd"></code>
+            <button class="btn ghost" data-copy="genPwd">copy</button>
+            <button class="btn ghost" id="regenPwd">↻</button>
+            <button class="btn secondary" data-use="genPwd">Use</button>
+          </div>
+        </div>
+        <div style="margin-top:14px;">
+          <small class="muted" style="text-transform:uppercase; letter-spacing:.12em; font-size:11px;">Passphrase</small>
+          <div class="row" style="margin-top:6px;">
+            <code id="genPhrase"></code>
+            <button class="btn ghost" data-copy="genPhrase">copy</button>
+            <button class="btn ghost" id="regenPhrase">↻</button>
+            <button class="btn secondary" data-use="genPhrase">Use</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>Frequently asked</h2>
+    <div style="margin-top:20px;">
+      <details><summary>Do you store what I type?</summary><p class="muted">No. There is no server-side database and no analytics. The password never leaves this tab unless you opt in to the breach check.</p></details>
+      <details><summary>How does the breach check work?</summary><p class="muted">Your password is hashed with SHA-1 in the browser and only the first 5 characters of the hash are sent to the Have I Been Pwned range API. The server never sees the rest.</p></details>
+      <details><summary>Is it open source?</summary><p class="muted">Yes — this is a single static HTML file. You can read the source, copy it, or run it offline.</p></details>
+      <details><summary>Should I type my real password here?</summary><p class="muted">For a rough check on password patterns you use, yes. If you're worried, use a similar-strength example instead — the score depends on structure, not identity.</p></details>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap footer-inner">
+    <div>Passcheck — a small privacy-first website.</div>
+    <div><a href="#features">Features</a> · <a href="#faq">FAQ</a></div>
+  </div>
+</footer>
+
+<div class="toast" id="toast">Copied</div>
+
+<script>
+  // ---------- helpers ----------
+  const $ = (id) => document.getElementById(id);
+  const toast = (msg) => {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 1400);
+  };
+
+  // ---------- strength analysis ----------
+  const COMMON = new Set([
+    "password","123456","123456789","qwerty","abc123","111111","letmein","admin",
+    "welcome","iloveyou","monkey","dragon","password1","qwerty123","000000",
+    "password123","1q2w3e4r","zaq12wsx","football","princess","sunshine","master",
+    "shadow","superman","batman","trustno1","hello","freedom","whatever","ninja"
+  ]);
+
+  function charsetSize(pw) {
+    let size = 0;
+    if (/[a-z]/.test(pw)) size += 26;
+    if (/[A-Z]/.test(pw)) size += 26;
+    if (/[0-9]/.test(pw)) size += 10;
+    if (/[^A-Za-z0-9]/.test(pw)) size += 33;
+    return size || 1;
+  }
+
+  function entropyBits(pw) {
+    if (!pw) return 0;
+    // rough Shannon-ish estimate + penalty for repeats/sequences
+    let bits = pw.length * Math.log2(charsetSize(pw));
+    // repeat penalty
+    const uniq = new Set(pw).size;
+    bits *= Math.max(0.55, uniq / pw.length);
+    // sequence penalty
+    if (/(.)\1\1/.test(pw)) bits *= 0.85;
+    if (/(0123|1234|2345|3456|4567|5678|6789|abcd|bcde|cdef|qwer|wert|erty|asdf)/i.test(pw)) bits *= 0.75;
+    if (COMMON.has(pw.toLowerCase())) bits = Math.min(bits, 8);
+    return Math.max(0, bits);
+  }
+
+  function humanTime(seconds) {
+    if (!isFinite(seconds) || seconds < 1) return "instant";
+    const units = [
+      ["century", 3155692600],
+      ["year", 31556926],
+      ["month", 2629743],
+      ["day", 86400],
+      ["hour", 3600],
+      ["minute", 60],
+      ["second", 1],
+    ];
+    for (const [name, s] of units) {
+      if (seconds >= s) {
+        const v = seconds / s;
+        if (v > 1e6) return `${v.toExponential(1)} ${name}s`;
+        return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${name}${v >= 2 ? "s" : ""}`;
+      }
+    }
+    return "instant";
+  }
+
+  function scoreFromBits(bits) {
+    if (bits < 28) return 0;
+    if (bits < 40) return 1;
+    if (bits < 60) return 2;
+    if (bits < 80) return 3;
+    return 4;
+  }
+
+  const LABELS = ["Very weak", "Weak", "Fair", "Strong", "Very strong"];
+  const COLORS = ["#ff6b6b", "#f68b45", "#f6c453", "#7fd47b", "#37d399"];
+
+  function analyze(pw) {
+    const bits = entropyBits(pw);
+    const guesses = Math.pow(2, bits);
+    return {
+      bits,
+      score: scoreFromBits(bits),
+      // offline: 10^11 guesses/sec (GPU); online throttled: 100/hour ≈ 0.0278/s
+      offline: humanTime(guesses / 1e11),
+      online: humanTime(guesses / (100 / 3600)),
+      criteria: {
+        length: pw.length >= 12,
+        upper: /[A-Z]/.test(pw),
+        lower: /[a-z]/.test(pw),
+        number: /[0-9]/.test(pw),
+        symbol: /[^A-Za-z0-9]/.test(pw),
+        nocommon: pw.length > 0 && !COMMON.has(pw.toLowerCase()) && !/^(.)\1+$/.test(pw),
+      },
+    };
+  }
+
+  // ---------- UI updates ----------
+  const pwdInput = $("pwd");
+  const meterFill = $("meterFill");
+  const strengthLabel = $("strengthLabel");
+  const entropyLabel = $("entropyLabel");
+  const stats = $("stats");
+  const offlineEl = $("offline");
+  const onlineEl = $("online");
+  const criteriaEl = $("criteria");
+
+  function render() {
+    const pw = pwdInput.value;
+    const a = analyze(pw);
+    const pct = pw ? ((a.score + 1) / 5) * 100 : 0;
+    meterFill.style.width = pct + "%";
+    meterFill.style.background = COLORS[a.score];
+    strengthLabel.textContent = pw ? LABELS[a.score] : "—";
+    entropyLabel.textContent = pw ? `~${a.bits.toFixed(0)} bits` : "";
+    if (pw) {
+      stats.style.display = "grid";
+      offlineEl.textContent = a.offline;
+      onlineEl.textContent = a.online;
+    } else {
+      stats.style.display = "none";
+    }
+    for (const li of criteriaEl.querySelectorAll("li")) {
+      const k = li.dataset.key;
+      li.classList.toggle("ok", !!a.criteria[k]);
+    }
+    scheduleBreach();
+  }
+
+  pwdInput.addEventListener("input", render);
+
+  $("toggleShow").addEventListener("click", () => {
+    const isPwd = pwdInput.type === "password";
+    pwdInput.type = isPwd ? "text" : "password";
+    $("toggleShow").textContent = isPwd ? "hide" : "show";
+  });
+
+  // ---------- breach check (HIBP k-anonymity) ----------
+  let breachTimer = null;
+
+  async function sha1Hex(str) {
+    const buf = new TextEncoder().encode(str);
+    const hash = await crypto.subtle.digest("SHA-1", buf);
+    return Array.from(new Uint8Array(hash))
+      .map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+
+  async function checkPwned(pw) {
+    if (!pw) return { pwned: false, count: 0 };
+    const h = await sha1Hex(pw);
+    const prefix = h.slice(0, 5), suffix = h.slice(5);
+    const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+      headers: { "Add-Padding": "true" },
+    });
+    if (!res.ok) throw new Error("Lookup failed: " + res.status);
+    const text = await res.text();
+    for (const line of text.split("\n")) {
+      const [suf, cnt] = line.trim().split(":");
+      if (suf === suffix) {
+        const c = parseInt(cnt, 10);
+        if (c > 0) return { pwned: true, count: c };
+      }
+    }
+    return { pwned: false, count: 0 };
+  }
+
+  function scheduleBreach() {
+    const box = $("breachBox");
+    if (!$("breachToggle").checked || !pwdInput.value) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="breach">Checking…</div>`;
+    clearTimeout(breachTimer);
+    breachTimer = setTimeout(async () => {
+      try {
+        const r = await checkPwned(pwdInput.value);
+        if (r.pwned) {
+          box.innerHTML = `<div class="breach bad"><strong>Found in ${r.count.toLocaleString()} known breaches.</strong>&nbsp;Do not use this password.</div>`;
+        } else {
+          box.innerHTML = `<div class="breach good">Not found in known breach corpora.</div>`;
+        }
+      } catch (e) {
+        box.innerHTML = `<div class="breach">Could not reach breach API (${e.message}). Offline?</div>`;
+      }
+    }, 350);
+  }
+
+  $("breachToggle").addEventListener("change", scheduleBreach);
+
+  // ---------- generator ----------
+  const CHARSET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+[]{};:,.<>?";
+  function genPassword(len = 20) {
+    const out = []; const buf = new Uint32Array(len); crypto.getRandomValues(buf);
+    for (let i = 0; i < len; i++) out.push(CHARSET[buf[i] % CHARSET.length]);
+    return out.join("");
+  }
+  const WORDS = ("amber anchor apple arrow aspen atlas autumn banjo basil beacon birch bison bloom boulder brave breeze bronze cactus canyon cedar chime cinder clover comet copper coral cosmos crane crimson dawn delta dune ember fable falcon feather fern flint forest frost galaxy garnet gecko glacier granite harbor hazel heron horizon indigo island ivory jasper juniper kite lantern lark lattice lichen lotus lumen lynx maple marble meadow mist moss nectar nimbus nova oak ocean olive onyx orbit otter panda pearl pebble petal phoenix pine pixel plum poppy prairie quartz quill raven reef river robin rune sable sage saffron sapphire satin scarlet shadow shore silver slate solstice sparrow spruce stellar summit tangerine teak thistle thunder tidal tiger topaz tundra tulip umber valley velvet verdant violet walnut wave willow winter wisp wren yarrow zephyr").split(" ");
+  function genPhrase(n = 4) {
+    const buf = new Uint32Array(n); crypto.getRandomValues(buf);
+    const d = new Uint32Array(1); crypto.getRandomValues(d);
+    const parts = Array.from(buf, x => WORDS[x % WORDS.length]);
+    parts[0] = parts[0][0].toUpperCase() + parts[0].slice(1);
+    return parts.join("-") + "-" + (d[0] % 100);
+  }
+  function refreshPwd() { $("genPwd").textContent = genPassword(20); }
+  function refreshPhrase() { $("genPhrase").textContent = genPhrase(4); }
+  $("regenPwd").addEventListener("click", refreshPwd);
+  $("regenPhrase").addEventListener("click", refreshPhrase);
+  document.querySelectorAll("[data-copy]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const v = $(btn.dataset.copy).textContent;
+      navigator.clipboard.writeText(v).then(() => toast("Copied"));
+    });
+  });
+  document.querySelectorAll("[data-use]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      pwdInput.value = $(btn.dataset.use).textContent;
+      render();
+      pwdInput.focus();
+    });
+  });
+
+  refreshPwd(); refreshPhrase(); render();
+
+  // ---------- 3D starfield canvas ----------
+  (function initStarfield() {
+    const canvas = document.getElementById("starfield");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    let W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const stars = [];
+    const COUNT = 160;
+
+    function resize() {
+      W = canvas.clientWidth = window.innerWidth;
+      H = canvas.clientHeight = window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function seed() {
+      stars.length = 0;
+      for (let i = 0; i < COUNT; i++) {
+        stars.push({
+          x: (Math.random() - .5) * W,
+          y: (Math.random() - .5) * H,
+          z: Math.random() * W,
+          pz: 0,
+        });
+      }
+    }
+    resize(); seed();
+    window.addEventListener("resize", () => { resize(); seed(); });
+
+    let mx = 0, my = 0;
+    window.addEventListener("mousemove", (e) => {
+      mx = (e.clientX / window.innerWidth - .5) * 2;
+      my = (e.clientY / window.innerHeight - .5) * 2;
+    });
+
+    function frame() {
+      ctx.fillStyle = "rgba(11,13,18,0.28)";
+      ctx.fillRect(0, 0, W, H);
+      const cx = W / 2 + mx * 40;
+      const cy = H / 2 + my * 40;
+      for (const s of stars) {
+        s.pz = s.z;
+        s.z -= 3.2;
+        if (s.z < 1) {
+          s.x = (Math.random() - .5) * W;
+          s.y = (Math.random() - .5) * H;
+          s.z = W; s.pz = s.z;
+        }
+        const k = 128 / s.z;
+        const px = s.x * k + cx;
+        const py = s.y * k + cy;
+        const pk = 128 / s.pz;
+        const ox = s.x * pk + cx;
+        const oy = s.y * pk + cy;
+        const size = (1 - s.z / W) * 1.8 + .3;
+        const alpha = Math.min(1, (1 - s.z / W) * 1.2);
+        ctx.strokeStyle = `rgba(180,200,255,${alpha * .8})`;
+        ctx.lineWidth = size;
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(px, py); ctx.stroke();
+      }
+      requestAnimationFrame(frame);
+    }
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) frame();
+  })();
+
+  // ---------- Card tilt on mouse move ----------
+  (function initTilt() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const els = document.querySelectorAll(".card, details");
+    els.forEach(el => {
+      el.classList.add("tilt");
+      el.addEventListener("mousemove", (e) => {
+        const r = el.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width - .5;
+        const py = (e.clientY - r.top) / r.height - .5;
+        el.style.transform =
+          `perspective(900px) rotateY(${px * 8}deg) rotateX(${-py * 8}deg) translateZ(6px)`;
+      });
+      el.addEventListener("mouseleave", () => { el.style.transform = ""; });
+    });
+  })();
+
+  // ---------- Parallax on floating shapes ----------
+  (function initParallax() {
+    const shapes = document.querySelectorAll(".float3d, .blob");
+    window.addEventListener("mousemove", (e) => {
+      const nx = (e.clientX / window.innerWidth - .5);
+      const ny = (e.clientY / window.innerHeight - .5);
+      shapes.forEach((s, i) => {
+        const depth = (i % 4 + 1) * 6;
+        s.style.translate = `${nx * depth}px ${ny * depth}px`;
+      });
+    });
+  })();
+
+</script>
+</body>
+</html>
